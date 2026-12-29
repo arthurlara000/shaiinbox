@@ -267,6 +267,13 @@ body.caixa-travado #tab-vender .pdv, body.caixa-travado #tab-trocas .grid-2 { di
 #camera .cam-msg { flex: 1; font-weight: 500; text-shadow: 0 1px 4px #000; }
 
 /* login */
+/* abertura de caixa: janela na frente do sistema; só some com o caixa aberto */
+#abertura { position: fixed; inset: 0; z-index: 150; background: rgba(29,25,21,.55); display: none; overflow: auto; padding: 16px; }
+#abertura.show { display: flex; }
+.ab-jan { margin: auto; width: 100%; max-width: 420px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 22px; box-shadow: 0 18px 50px rgba(29,25,21,.25); }
+.ab-jan h2 { font-size: 1.2rem; font-weight: 600; }
+.ab-pe { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); font-size: .78rem; color: var(--text-2); flex-wrap: wrap; }
+.ab-pe a { color: var(--accent); }
 #gate { position: fixed; inset: 0; z-index: 400; background: var(--bg); display: none; flex-direction: column; align-items: center; justify-content: center; padding: 24px; }
 #gate.show { display: flex; }
 .gate-logo { font-family: 'Playfair Display', serif; font-size: 1.9rem; color: var(--accent); }
@@ -519,6 +526,12 @@ body.caixa-travado #tab-vender .pdv, body.caixa-travado #tab-trocas .grid-2 { di
   </section>
 </main>
 
+<!-- ================= ABERTURA DE CAIXA (trava o sistema até abrir) ================= -->
+<div id="abertura" role="dialog" aria-modal="true" aria-label="Abertura de caixa"><div class="ab-jan">
+  <div id="ab-corpo"></div>
+  <div class="ab-pe"><span id="ab-rede"></span><span id="ab-links"></span></div>
+</div></div>
+
 <div class="modal-bg" id="modal" onclick="if(event.target===this && !modalPreso)fecharModal()">
   <div class="modal" id="modal-box">
     <div class="modal-h"><h2 id="modal-t"></h2><button class="btn-icon" onclick="fecharModal()"><i class="ti ti-x"></i></button></div>
@@ -550,7 +563,7 @@ let db = sb; // no modo treino vira um banco de mentira guardado só no aparelho
 
 const LOJA_EMAIL = { 'Loja Areal': 'lojaareal@shai.local', 'Loja Três Rios': 'lojatresrios@shai.local' };
 const DONOS_EMAIL = 'donos@shai.local';
-const K = { cat: 'shai-pdv-catalogo-v1', fila: 'shai-pdv-fila-v1', cart: 'shai-pdv-carrinho-v1', funcs: 'shai-pdv-vendedoras-v1', loja: 'shai-pdv-loja', caixa: 'shai-pdv-caixa-v1', trocasFila: 'shai-pdv-trocas-fila-v1', espera: 'shai-pdv-espera-v1', caixaPend: 'shai-pdv-caixa-pend-v1', lojaInfo: 'shai-pdv-loja-info-v1' };
+const K = { cat: 'shai-pdv-catalogo-v1', fila: 'shai-pdv-fila-v1', cart: 'shai-pdv-carrinho-v1', funcs: 'shai-pdv-vendedoras-v1', loja: 'shai-pdv-loja', caixa: 'shai-pdv-caixa-v1', trocasFila: 'shai-pdv-trocas-fila-v1', espera: 'shai-pdv-espera-v1', caixaPend: 'shai-pdv-caixa-pend-v1', lojaInfo: 'shai-pdv-loja-info-v1', filaErro: 'shai-pdv-fila-erro-v1', valePend: 'shai-pdv-vale-pend-v1', ultFech: 'shai-pdv-ult-fechamento-v1' };
 const FORMAS = {
   dinheiro: { nome: 'Dinheiro', icon: 'ti-cash' },
   pix: { nome: 'Pix', icon: 'ti-qrcode' },
@@ -579,7 +592,7 @@ const dataBR = d => d.split('-').reverse().join('/');
 const uuid = () => crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
 const codigoVenda = id => 'PDV-' + id.replace(/-/g, '').slice(0, 12).toUpperCase();
 const ler = (k, padrao) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : padrao; } catch (e) { return padrao; } };
-const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }; // false = memória do aparelho cheia
 const lojaCurta = l => (l || '').replace('Loja ', '');
 // nome da peça mais limpo: "VESTIDO X - VERÃO 2027 TAMANHO:M" -> nome + tamanho separado
 function partesNome(nome) {
@@ -602,6 +615,7 @@ function abrirModal(titulo, corpo, rodape, opts = {}) {
   setTimeout(() => { const f = $('modal-b').querySelector('[autofocus]'); if (f) { f.focus(); f.select?.(); } }, 60);
 }
 function fecharModal() { $('modal').classList.remove('show'); modalPreso = false; focarBusca(); }
+const travado = () => $('abertura').classList.contains('show');
 const modalAberto = () => $('modal').classList.contains('show');
 
 // bip de confirmação / erro (o leitor USB não faz som próprio em todo aparelho)
@@ -697,7 +711,7 @@ function buscarTexto(t) {
 // LEITURA (leitor USB, câmera, digitação)
 // =====================================================================
 function focarBusca() {
-  if (modalAberto() || $('camera').classList.contains('show')) return;
+  if (modalAberto() || travado() || $('camera').classList.contains('show')) return;
   const aba = document.querySelector('.tab.active')?.id;
   if (aba === 'tab-vender' && innerWidth >= 900) $('busca').focus();
 }
@@ -738,7 +752,7 @@ document.addEventListener('keydown', e => {
   const alvo = e.target;
   if (alvo && (alvo.tagName === 'INPUT' || alvo.tagName === 'TEXTAREA' || alvo.tagName === 'SELECT')) return;
   const pedindoSenha = modalAberto() && $('sg');
-  if (modalAberto() && !pedindoSenha) return;
+  if ((modalAberto() || travado()) && !pedindoSenha) return;
   const agora = Date.now();
   if (agora - scanT > 80) scanBuf = '';
   scanT = agora;
@@ -1027,7 +1041,7 @@ function pedirSenhaGerente(motivo, opts = {}) {
     if (!navigator.onLine) { toast('Sem internet: não dá para conferir a senha da gerente agora', 'error'); return resolve(false); }
     window._senhaResolve = resolve;
     abrirModal('Senha da gerente', `<p style="font-size:.9rem;margin-bottom:10px">${esc(motivo)}</p>
-      <div class="lbl" style="margin-top:0">Bipe o crachá ou digite a senha</div>
+      <div class="lbl" style="margin-top:0">Bipe o crachá ou digite a senha${S.treino ? ' (no treino é <b>1234</b>)' : ''}</div>
       <input type="password" class="inp big" id="sg" inputmode="numeric" autocomplete="off" autofocus onkeydown="if(event.key==='Enter')conferirSenhaGerente()">
       <div class="gate-err" id="sg-erro"></div>
       ${opts.tirarDesconto ? `<button class="btn btn-block" style="margin-top:12px" onclick="const r=window._senhaResolve;window._senhaResolve=null;fecharModal();r('tirar')">Tirar o desconto e continuar</button>` : ''}`,
@@ -1040,7 +1054,7 @@ async function conferirSenhaGerente() {
   const { data: tem } = await db.rpc('pdv_tem_senha', { p_loja: S.loja });
   if (!tem) { $('sg-erro').textContent = 'A loja ainda não tem senha da gerente. Cadastre em Caixa → Senha da gerente.'; return; }
   const { data, error } = await db.rpc('pdv_conferir_senha', { p_loja: S.loja, p_senha: senha });
-  if (error || !data) { $('sg-erro').textContent = /tentativas/i.test(error?.message || '') ? error.message : 'Senha ou crachá não confere'; $('sg').value = ''; $('sg').focus(); bip(false); return; }
+  if (error || !data) { $('sg-erro').textContent = /tentativas/i.test(error?.message || '') ? error.message : S.treino ? 'Não confere. No modo treino a senha é 1234' : 'Senha ou crachá não confere'; $('sg').value = ''; $('sg').focus(); bip(false); return; }
   const r = window._senhaResolve; window._senhaResolve = null; fecharModal(); r?.(true);
 }
 
@@ -1191,7 +1205,7 @@ async function abrirPagamento(valeBipado) {
   if (!caixaOk()) { atualizarCaixaPill(); toast(caixaDeOntem() ? 'Feche o caixa de ontem e abra o de hoje' : 'Abra o caixa antes da primeira venda', 'error'); irPara('caixa'); return; }
   if (!clienteCompleta(cart.cliente)) return abrirCliente(() => abrirPagamento(valeBipado));
   if (!(await conferirLimiteDesconto())) return;
-  pag = { linhas: [] };
+  pag = { id: uuid(), linhas: [] }; // o id da venda nasce aqui: repetir o Finalizar não gasta o vale duas vezes
   const t = totais();
   if (cart.vale?.saldo > 0) pag.linhas.push({ forma: 'vale', valor: r2(Math.min(cart.vale.saldo, t.total)), vale: cart.vale.codigo, saldoVale: cart.vale.saldo });
   renderPagamento();
@@ -1287,7 +1301,7 @@ async function finalizarVenda() {
   finalizando = true; $('bt-finalizar').disabled = true;
   try {
     const f = S.funcs.find(x => x.id === cart.vendedora);
-    const id = uuid();
+    const id = pag.id;
     // rateio do desconto da venda entre as peças (para a troca devolver o que foi pago de verdade)
     const baseRateio = r2(t.subtotal - t.descItens);
     let rateado = 0;
@@ -1312,12 +1326,19 @@ async function finalizarVenda() {
       troco: din?.recebido ? r2(din.recebido - din.valor) : 0,
       caixa_id: S.caixa?.id || null, status: 'pendente',
     };
-    // vale: baixa o saldo antes de tudo (não pode ser usado duas vezes)
-    for (const p of pagamentos.filter(p => p.forma === 'vale')) {
-      const { error } = await db.rpc('pdv_usar_vale', { p_codigo: p.vale, p_valor: p.valor, p_venda: id });
-      if (error) throw new Error('Vale ' + p.vale + ': ' + error.message);
+    // vale: baixa o saldo antes de tudo (não pode ser usado duas vezes). Fica anotado antes de baixar:
+    // se a venda não se completar (internet caiu, app fechado), o saldo volta para o vale
+    const comVale = pagamentos.filter(p => p.forma === 'vale');
+    if (comVale.length) {
+      if (!(await devolverValesPendentes(id))) throw new Error('Não consegui conferir o vale agora. Tente de novo.');
+      if (!gravar(K.valePend, [...ler(K.valePend, []), id])) throw new Error('A memória deste aparelho está cheia. A venda NÃO foi finalizada.');
+      for (const p of comVale) {
+        const { error } = await db.rpc('pdv_usar_vale', { p_codigo: p.vale, p_valor: p.valor, p_venda: id });
+        if (error) throw new Error('Vale ' + p.vale + ': ' + error.message + '. A venda não foi finalizada e o vale continua valendo.');
+      }
     }
-    const fila = ler(K.fila, []); fila.push(venda); gravar(K.fila, fila);
+    await guardarNaFila(venda); // só segue se a venda ficou guardada de verdade
+    if (comVale.length) gravar(K.valePend, ler(K.valePend, []).filter(x => x !== id));
     ajustarSaldoLocal(venda.itens, -1);
     const linhaSobra = pag.linhas.find(l => l.forma === 'vale' && r2((Number(l.saldoVale) || 0) - l.valor) > 0);
     const sobraVale = linhaSobra ? r2(linhaSobra.saldoVale - linhaSobra.valor) : 0;
@@ -1331,8 +1352,44 @@ async function finalizarVenda() {
     enviarFila();
   } catch (e) {
     toast(e.message || 'Erro ao finalizar', 'error');
-    $('bt-finalizar').disabled = false;
+    if ($('bt-finalizar')) $('bt-finalizar').disabled = false;
+    if (pag) await devolverValesPendentes(pag.id).catch(() => {});
   } finally { finalizando = false; }
+}
+// guarda a venda no aparelho e confere se guardou. Memória cheia: libera a cópia do catálogo (ela é baixada
+// de novo) e, se ainda assim não couber, grava direto no banco. Se nada der certo, a venda não é finalizada.
+async function guardarNaFila(venda) {
+  const tentar = () => gravar(K.fila, [...ler(K.fila, []).filter(x => x.id !== venda.id), venda]) && ler(K.fila, []).some(x => x.id === venda.id);
+  if (tentar()) return;
+  try { localStorage.removeItem(K.cat); } catch (e) {}
+  if (tentar()) return;
+  if (navigator.onLine) {
+    const { error } = await db.from('pdv_vendas').upsert(venda, { onConflict: 'id', ignoreDuplicates: true });
+    if (!error) return;
+  }
+  throw new Error('A memória deste aparelho está cheia. A venda NÃO foi finalizada: chame o Arthur.');
+}
+// vales baixados por vendas que não se completaram: devolve o saldo. "incluir" é a venda da tela, que só entra
+// quando ela mesma pede. Volta true quando não sobrou nenhum para devolver.
+let devolvendoVales = null;
+function devolverValesPendentes(incluir) {
+  const fila = (devolvendoVales || Promise.resolve()).catch(() => {}).then(() => _devolverVales(incluir));
+  devolvendoVales = fila;
+  return fila;
+}
+async function _devolverVales(incluir) {
+  let ok = true;
+  for (const id of [...new Set(ler(K.valePend, []))]) {
+    if (id !== incluir && pag?.id === id && (finalizando || modalAberto())) continue;
+    let feito = ler(K.fila, []).some(v => v.id === id); // a venda existe e está na fila: o vale foi usado mesmo
+    if (!feito) {
+      const { data, error } = await db.from('pdv_vendas').select('id,status').eq('id', id).maybeSingle();
+      if (!error && data && !['cancelada', 'cancelar'].includes(data.status)) feito = true;
+      else if (!error) { const { error: e2 } = await db.rpc('pdv_estornar_vale', { p_venda: id }); feito = !e2; }
+    }
+    if (feito) gravar(K.valePend, ler(K.valePend, []).filter(x => x !== id)); else ok = false;
+  }
+  return ok;
 }
 function oferecerSobraVale(codigo, saldo) {
   abrirModal('Sobrou crédito no vale', `<p>O vale <b>${esc(codigo)}</b> ainda tem <b>${brl(saldo)}</b>. A cliente pode usar depois com o mesmo número.</p>`,
@@ -1342,30 +1399,69 @@ function oferecerSobraVale(codigo, saldo) {
 // =====================================================================
 // FILA DE ENVIO (aparelho -> banco)
 // =====================================================================
-let enviandoFila = false;
+// Uma venda recusada pelo banco não segura as outras: fica marcada com o motivo e as seguintes sobem.
+let enviandoFila = false, avisouFila = '';
 async function enviarFila() {
   if (enviandoFila || !navigator.onLine || !S.loja) return;
   enviandoFila = true;
   try {
+    const pendente = ler(K.fila, []).length || ler(K.valePend, []).length || ler(K.caixaPend, null);
+    if (!pendente) { if (Object.keys(ler(K.filaErro, {})).length) gravar(K.filaErro, {}); S.semLogin = false; return; }
+    if (!S.treino) {
+      // login vencido de vez: as vendas ficam guardadas e o app pede a senha
+      const { data, error } = await sb.auth.getSession();
+      S.semLogin = !data?.session && !falhaDeRede(error);
+      if (!data?.session) return;
+    }
     if (ler(K.caixaPend, null)) await carregarCaixa(); // registra antes o caixa aberto sem internet
-    const fila = ler(K.fila, []);
-    for (const v of fila) {
+    const erros = ler(K.filaErro, {});
+    for (const v of ler(K.fila, [])) {
       const { error } = await db.from('pdv_vendas').upsert(v, { onConflict: 'id', ignoreDuplicates: true });
-      if (error) { console.warn('fila', error); break; }
+      if (error && falhaDeRede(error)) break; // caiu a internet: tenta tudo de novo depois
+      if (error) { console.warn('fila', error); erros[v.id] = { msg: error.message || 'recusada pelo banco', em: erros[v.id]?.em || new Date().toISOString() }; continue; }
+      delete erros[v.id];
       gravar(K.fila, ler(K.fila, []).filter(x => x.id !== v.id));
       if (document.querySelector('#tab-vendas.active')) carregarVendas();
     }
+    const naFila = new Set(ler(K.fila, []).map(v => v.id));
+    for (const id of Object.keys(erros)) if (!naFila.has(id)) delete erros[id];
+    gravar(K.filaErro, erros);
+    const chave = Object.keys(erros).sort().join();
+    if (chave && chave !== avisouFila) { toast('Uma venda não subiu para o sistema. Veja em Vendas e avise o Arthur.', 'error'); bip(false); }
+    avisouFila = chave;
+    if (ler(K.valePend, []).length) await devolverValesPendentes();
+  } catch (e) { console.warn('fila', e);
   } finally { enviandoFila = false; atualizarPills(); }
 }
-window.addEventListener('online', () => { atualizarPills(); enviarFila(); carregarCatalogo(); });
-window.addEventListener('offline', atualizarPills);
+// erro sem código do banco = a resposta nem chegou (ou o servidor está fora do ar)
+const falhaDeRede = e => !!e && (/^Auth/.test(e.name || '') ? e.name === 'AuthRetryableFetchError' : !e.code || /^PGRST(000|001|002|003|301|303)$/.test(e.code));
+// segura o envio da fila enquanto mexe numa venda (cancelar), para ela não subir no meio
+async function comFilaParada(fn) {
+  for (let i = 0; enviandoFila && i < 100; i++) await new Promise(r => setTimeout(r, 150));
+  if (enviandoFila) throw new Error('O caixa ainda está salvando vendas. Tente de novo em instantes.');
+  enviandoFila = true;
+  try { return await fn(); } finally { enviandoFila = false; }
+}
+window.addEventListener('online', () => { atualizarPills(); if (S.pronto) carregarCaixa(); enviarFila(); carregarCatalogo(); });
+window.addEventListener('offline', () => { atualizarPills(); atualizarCaixaPill(); });
 setInterval(() => { enviarFila(); atualizarPills(); }, 30000);
 
 async function atualizarPills() {
+  desenharPills();
+  if (S.treino) return;
+  const p = $('pill-rede'), a = $('ab-rede'); a.textContent = $('pill-rede-t').textContent; a.style.color = p.classList.contains('err') ? 'var(--red)' : '';
+}
+function desenharPills() {
   const naFila = ler(K.fila, []).length;
   const p = $('pill-rede');
   if (S.treino) { p.className = 'pill warn'; $('pill-rede-t').textContent = 'Modo treino'; $('nav-fila').style.display = 'none'; return; }
+  const comErro = Object.keys(ler(K.filaErro, {})).length;
+  // venda parada há mais de 10 minutos com internet: deixa de ser normal, fica vermelho
+  const parada = ler(K.fila, []).some(v => Date.now() - new Date(v.criado_em) > 600000);
   if (!navigator.onLine) { p.className = 'pill warn'; $('pill-rede-t').textContent = naFila ? `Sem internet · ${naFila} na fila` : 'Sem internet'; }
+  else if (S.semLogin) { p.className = 'pill err'; $('pill-rede-t').textContent = 'Entre de novo para salvar'; pedirLogin(); }
+  else if (comErro) { p.className = 'pill err'; $('pill-rede-t').textContent = `${comErro} venda${comErro > 1 ? 's' : ''} não subi${comErro > 1 ? 'ram' : 'u'}`; }
+  else if (naFila && parada) { p.className = 'pill err'; $('pill-rede-t').textContent = `${naFila} parada${naFila > 1 ? 's' : ''} no aparelho`; }
   else if (naFila) { p.className = 'pill warn'; $('pill-rede-t').textContent = `Salvando ${naFila}…`; }
   else { p.className = 'pill ok'; $('pill-rede-t').textContent = 'Tudo salvo'; }
   const b = $('nav-fila');
@@ -1612,7 +1708,10 @@ async function confirmarTroca() {
 // =====================================================================
 // CAIXA
 // =====================================================================
-async function carregarCaixa() {
+// uma consulta por vez: duas juntas registrariam em dobro o caixa aberto sem internet
+let caixaCarregando = null;
+function carregarCaixa() { return caixaCarregando ||= _carregarCaixa().finally(() => { caixaCarregando = null; }); }
+async function _carregarCaixa() {
   if (!navigator.onLine) { S.caixa = ler(K.caixa, null); atualizarCaixaPill(); return; }
   let { data, error } = await db.from('pdv_caixas').select('*').eq('loja', S.loja).is('fechado_em', null).maybeSingle();
   if (error) { S.caixa = ler(K.caixa, null); atualizarCaixaPill(); return; } // sem resposta do banco: fica com o que o aparelho sabe
@@ -1620,9 +1719,14 @@ async function carregarCaixa() {
   const pend = ler(K.caixaPend, null);
   if (pend && pend.loja === S.loja) {
     if (!data) {
-      const { data: novo, error: e2 } = await db.from('pdv_caixas').insert({ id: pend.id, loja: pend.loja, troco_inicial: pend.troco_inicial, aberto_por: pend.aberto_por, aberto_em: pend.aberto_em }).select().single();
+      const { data: novo, error: e2 } = await db.from('pdv_caixas').insert({ id: pend.id, loja: pend.loja, troco_inicial: pend.troco_inicial, aberto_por: pend.aberto_por, aberto_em: pend.aberto_em, obs: pend.obs || null }).select().single();
       if (!e2) { data = novo; gravar(K.caixaPend, null); }
-      else if (e2.code === '23505') gravar(K.caixaPend, null); // já tinha sido registrado
+      else if (e2.code === '23505') { // já tinha sido registrado: busca o que está valendo
+        gravar(K.caixaPend, null);
+        const { data: d2, error: e3 } = await db.from('pdv_caixas').select('*').eq('loja', S.loja).is('fechado_em', null).maybeSingle();
+        if (e3) { atualizarCaixaPill(); return; }
+        data = d2;
+      } else { atualizarCaixaPill(); return; } // não registrou agora: segue com o caixa do aparelho e tenta depois
     } else if (data.id === pend.id) gravar(K.caixaPend, null);
     else if (diaSP(data.aberto_em) === diaSP(pend.aberto_em)) {
       // outro aparelho abriu o caixa do mesmo dia: vale o dele, e as vendas daqui passam para ele
@@ -1638,20 +1742,92 @@ function atualizarCaixaPill() {
   const p = $('pill-caixa'), ok = caixaOk(), velho = caixaDeOntem();
   p.className = 'pill ' + (ok ? 'ok' : velho ? 'err' : 'warn');
   $('pill-caixa-t').textContent = ok ? 'Caixa aberto' : velho ? `Caixa de ${diaCurto(S.caixa.aberto_em)} aberto` : 'Caixa fechado';
-  document.body.classList.toggle('caixa-travado', !ok);
-  const html = ok ? '' : velho
-    ? `<div class="bloqueio red"><div><b>O caixa de ${diaCurto(S.caixa.aberto_em)} não foi fechado</b>Feche o caixa anterior e abra o de hoje para vender. Um dia não se mistura com o outro.</div><button class="btn btn-primary btn-lg" onclick="irPara('caixa')">Ir para o caixa</button></div>`
-    : `<div class="bloqueio"><div><b>Abra o caixa para começar o dia</b>Sem o caixa aberto não dá para vender nem fazer troca.</div><button class="btn btn-primary btn-lg" onclick="irPara('caixa')">Abrir o caixa</button></div>`;
+  document.body.classList.toggle('caixa-travado', !ok && !!S.consulta);
+  // só aparece para os donos em "só consultar"; para a loja a janela de abertura cobre tudo
+  const html = ok || !S.consulta ? '' : `<div class="bloqueio"><div><b>Você está só consultando</b>Sem o caixa aberto não dá para vender nem fazer troca.</div><button class="btn btn-primary btn-lg" onclick="sairConsulta()">Abrir o caixa</button></div>`;
   $('bloq-vender').innerHTML = html; $('bloq-trocas').innerHTML = html;
+  atualizarAbertura();
+}
+
+// ---------------- janela de abertura: o sistema só é liberado com o caixa do dia aberto ----------------
+function soConsultar() { S.consulta = true; atualizarCaixaPill(); irPara('vendas'); }
+function sairConsulta() { S.consulta = false; S.abKey = null; atualizarCaixaPill(); }
+// troco que ficou na gaveta no último fechamento (null = não dá para comparar)
+const trocoQueFicou = f => f?.contado?.troco_amanha != null ? Number(f.contado.troco_amanha) : null;
+async function ultimoFechamento() {
+  if (navigator.onLine || S.treino) {
+    const { data, error } = await db.from('pdv_caixas').select('*').eq('loja', S.loja).not('fechado_em', 'is', null).order('fechado_em', { ascending: false }).limit(1).maybeSingle();
+    if (!error) { gravar(K.ultFech, data); return data; }
+  }
+  const f = ler(K.ultFech, null); return f?.loja === S.loja ? f : null;
+}
+function mostrarAbertura(sim) {
+  $('abertura').classList.toggle('show', sim);
+  document.querySelectorAll('.header, .side, main').forEach(e => { e.inert = sim; }); // nem o teclado alcança o que está atrás
+}
+async function atualizarAbertura() {
+  if (!S.loja || caixaOk() || S.consulta) { S.abKey = null; if (caixaOk()) S.consulta = S.reabrir = false; if (travado()) { mostrarAbertura(false); focarBusca(); } return; }
+  const semNet = !navigator.onLine && !S.treino, velho = caixaDeOntem();
+  const key = [!S.pronto ? 'carregando' : velho && !semNet ? 'velho' + S.caixa.id : 'fechado', semNet, hojeSP(), !!S.reabrir].join('|');
+  if (key === S.abKey) return; // não redesenha enquanto a pessoa digita
+  S.abKey = key; mostrarAbertura(true); linksAbertura();
+  const box = $('ab-corpo'), h = new Date().getHours();
+  const oi = `${h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'}! ${esc(S.loja)} · ${new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: 'numeric', month: 'long' })}`;
+  if (!S.pronto) { box.innerHTML = `<h2>Abertura de caixa</h2><div class="ph-meta">${oi}</div><div class="empty">Carregando…</div>`; return; }
+  if (velho && !semNet) {
+    const cx = S.caixa, dia = diaCurto(cx.aberto_em);
+    box.innerHTML = `<h2>O caixa de ${dia} ficou aberto</h2><div class="ph-meta">${oi}</div>
+      <p style="font-size:.9rem;margin:14px 0">Primeiro feche o caixa de ${dia}. Depois você abre o de hoje. As vendas de um dia não entram no outro.</p>
+      <div class="tot-linha"><span>Aberto</span><span>${horaSP(cx.aberto_em)}${cx.aberto_por ? ' por ' + esc(cx.aberto_por) : ''}</span></div>
+      <div class="tot-linha"><span>Troco inicial</span><span>${brl(cx.troco_inicial)}</span></div>
+      <button class="btn btn-primary btn-lg btn-block" style="margin-top:16px" onclick="abrirFechamento()">Contar o dinheiro e fechar</button>
+      <button class="btn btn-block" style="margin-top:8px" onclick="fecharSemContar()">Fechar sem contar</button>`;
+    return;
+  }
+  const ult = await ultimoFechamento();
+  if (S.abKey !== key) return; // mudou enquanto buscava
+  if (ult && diaSP(ult.aberto_em) === hojeSP() && !S.reabrir) {
+    box.innerHTML = `<h2>Caixa fechado</h2><div class="ph-meta" style="margin-bottom:12px">${esc(S.loja)} · bom descanso!</div>${resumoFechamento(ult)}
+      <button class="btn btn-block" style="margin-top:16px" onclick="reabrirCaixa()">Reabrir o caixa hoje</button>`;
+    return;
+  }
+  const ficou = trocoQueFicou(ult); S.trocoFicou = ficou;
+  box.innerHTML = `<h2>Abertura de caixa</h2><div class="ph-meta">${oi}</div>
+    ${semNet ? `<div class="aviso" style="margin-top:12px"><div>Sem internet. O caixa abre neste aparelho e é registrado quando a conexão voltar.${velho ? ` O caixa de ${diaCurto(S.caixa.aberto_em)} terá de ser fechado depois.` : ''}</div></div>` : ''}
+    <div class="lbl">Quem está abrindo</div><div class="chips" id="cx-quem">${chipsQuem('cx-quem')}</div>
+    <div class="lbl">Troco na gaveta</div><input class="inp big" id="cx-troco" inputmode="decimal" autocomplete="off" placeholder="R$ 0,00" onchange="trocoDigitado()" onkeydown="if(event.key==='Enter')abrirCaixa()">
+    ${ficou != null ? `<div class="ph-meta" style="margin-top:6px">No último fechamento ficaram <b>${brl(ficou)}</b></div>` : ''}
+    <div id="cx-motivo-box" style="display:none"><div class="lbl">Está diferente do que ficou. O que aconteceu?</div><input class="inp" id="cx-motivo" autocomplete="off" placeholder="Ex.: troquei notas no banco" onkeydown="if(event.key==='Enter')abrirCaixa()"></div>
+    <button class="btn btn-primary btn-lg btn-block" style="margin-top:16px" id="cx-abrir" onclick="abrirCaixa()">Abrir o caixa</button>`;
+}
+const trocoDifere = () => S.trocoFicou != null && $('cx-troco').value.trim() !== '' && Math.abs(num($('cx-troco').value) - S.trocoFicou) >= 0.01;
+function trocoDigitado() { $('cx-motivo-box').style.display = trocoDifere() ? '' : 'none'; }
+async function reabrirCaixa() {
+  if (!(await pedirSenhaGerente('Abrir o caixa de novo hoje, depois de fechado.'))) return;
+  S.reabrir = true; S.abKey = null; atualizarAbertura();
+}
+async function linksAbertura() {
+  const l = $('ab-links');
+  const sairL = `<a href="#" onclick="sair();return false">${S.treino ? 'sair do treino' : 'sair'}</a>`, ver = S.equipe ? '<a href="#" onclick="soConsultar();return false">só consultar</a> · ' : '';
+  l.innerHTML = ver + sairL;
+  if (S.treino) { $('ab-rede').textContent = 'Modo treino · senha da gerente 1234'; return; }
+  if (!navigator.onLine) return;
+  const { data: tem, error } = await db.rpc('pdv_tem_senha', { p_loja: S.loja }); // sem ela não dá para fechar um caixa esquecido
+  if (!error && tem === false) l.innerHTML = '<a href="#" onclick="abrirSenhaGerente();return false">cadastrar senha da gerente</a> · ' + ver + sairL;
 }
 async function resumoCaixa(cx) {
-  const [{ data: vendas }, { data: movs }, { data: trocasDin }, { data: cred }] = await Promise.all([
-    db.from('pdv_vendas').select('pagamentos,total,status').eq('caixa_id', cx.id),
+  const daFila = ler(K.fila, []).filter(v => v.caixa_id === cx.id); // antes da consulta: uma venda subindo agora não se perde
+  const resp = await Promise.all([
+    db.from('pdv_vendas').select('id,pagamentos,total,status').eq('caixa_id', cx.id),
     db.from('pdv_caixa_movs').select('*').eq('caixa_id', cx.id).order('criado_em'),
     db.from('pdv_trocas').select('valor,forma_reembolso,criado_em').eq('loja', cx.loja).eq('destino', 'dinheiro').gte('criado_em', cx.aberto_em),
     db.from('pdv_crediario').select('pago_valor,pago_forma').eq('pago_caixa_id', cx.id),
   ]);
-  const todas = [...(vendas || []), ...ler(K.fila, []).filter(v => v.caixa_id === cx.id)];
+  // faltou uma das respostas: melhor não mostrar conta nenhuma do que mostrar errada
+  if (resp.some(r => r.error || !r.data)) throw new Error('Não consegui buscar os números do caixa. Confira a internet e tente de novo.');
+  const [vendas, movs, trocasDin, cred] = resp.map(r => r.data);
+  const jaNoBanco = new Set(vendas.map(v => v.id));
+  const todas = [...vendas, ...daFila.filter(v => !jaNoBanco.has(v.id))];
   const formas = { dinheiro: 0, pix: 0, debito: 0, credito: 0, crediario: 0, vale: 0 };
   let nVendas = 0;
   for (const v of todas) {
@@ -1670,53 +1846,23 @@ async function resumoCaixa(cx) {
   return { formas, movs: movs || [], nVendas, esperado, sangria: soma('sangria'), despesa: soma('despesa'), devolucao: soma('devolucao'), suprimento: soma('suprimento'), dev, credRec, credTotal };
 }
 async function renderCaixa() {
+  try { await desenharCaixa(); } catch (e) {
+    $('cx-corpo').innerHTML = `<div class="aviso red"><div><b>Os números do caixa não carregaram.</b> ${esc(e.message || '')}<br><button class="btn" style="margin-top:10px" onclick="renderCaixa()">Tentar de novo</button></div></div>`;
+  }
+}
+async function desenharCaixa() {
   const box = $('cx-corpo');
-  if (!navigator.onLine && !S.treino) {
-    S.caixa = ler(K.caixa, null); atualizarCaixaPill();
-    if (caixaOk()) {
-      $('cx-sub').textContent = `Aberto às ${horaSP(S.caixa.aberto_em)}${S.caixa.aberto_por ? ' por ' + S.caixa.aberto_por : ''} · sem internet`;
-      box.innerHTML = `<div class="aviso"><div><b>Sem internet.</b> As vendas continuam funcionando e sobem sozinhas quando a conexão voltar. Sangria, despesa, crediário e fechamento precisam de internet.</div></div>`;
-      return;
-    }
-    const velho = caixaDeOntem();
-    $('cx-sub').textContent = velho ? `Caixa de ${diaCurto(S.caixa.aberto_em)} ainda aberto · sem internet` : 'Fechado · sem internet';
-    box.innerHTML = `<div class="grid-2"><div class="card"><div class="card-t">Abrir o caixa de hoje (sem internet)</div>
-        <div class="aviso" style="margin-bottom:10px"><div>Sem conexão agora. O caixa abre neste aparelho e é registrado quando a internet voltar.${velho ? ` O caixa de ${diaCurto(S.caixa.aberto_em)} terá de ser fechado assim que a conexão voltar.` : ''}</div></div>
-        <div class="lbl" style="margin-top:0">Troco na gaveta</div><input class="inp big" id="cx-troco" inputmode="decimal" placeholder="R$ 0,00">
-        <div class="lbl">Quem está abrindo</div><div class="chips" id="cx-quem">${chipsQuem('cx-quem')}</div>
-        <button class="btn btn-primary btn-lg btn-block" style="margin-top:16px" onclick="abrirCaixa()">Abrir caixa</button></div></div>`;
-    return;
-  }
-  await carregarCaixa();
+  if (!navigator.onLine && !S.treino) { S.caixa = ler(K.caixa, null); atualizarCaixaPill(); } else await carregarCaixa();
   const cx = S.caixa;
-  if (caixaDeOntem()) {
-    const r = await resumoCaixa(cx);
-    const dia = diaCurto(cx.aberto_em);
-    $('cx-sub').textContent = `Caixa de ${dia} ainda aberto · aberto às ${horaSP(cx.aberto_em)}${cx.aberto_por ? ' por ' + cx.aberto_por : ''}`;
-    box.innerHTML = `<div class="grid-2">
-      <div class="card"><div class="card-t">1. Fechar o caixa de ${dia}</div>
-        <div class="tot-linha"><span>Vendas desse dia</span><span>${r.nVendas}</span></div>
-        <div class="tot-linha"><span>Troco inicial</span><span>${brl(cx.troco_inicial)}</span></div>
-        ${r.sangria ? `<div class="tot-linha"><span>Sangrias</span><span>− ${brl(r.sangria)}</span></div>` : ''}
-        ${r.despesa ? `<div class="tot-linha"><span>Despesas</span><span>− ${brl(r.despesa)}</span></div>` : ''}
-        <div class="ph-meta" style="margin:8px 0 14px">Conte o dinheiro que ficou na gaveta desde ${dia}. As vendas de hoje não entram nesse caixa.</div>
-        <button class="btn btn-primary btn-lg btn-block" onclick="abrirFechamento()">Contar o dinheiro e fechar</button>
-        <button class="btn btn-block" style="margin-top:8px" onclick="fecharSemContar()">Fechar sem contar</button></div>
-      <div class="card"><div class="card-t">2. Abrir o caixa de hoje</div>
-        <div class="empty">Liberado assim que o caixa de ${dia} for fechado.</div></div>
-    </div>`;
+  if (!caixaOk()) { // a janela de abertura está na frente; os donos em "só consultar" veem o último fechamento
+    $('cx-sub').textContent = cx ? `Caixa de ${diaCurto(cx.aberto_em)} ainda aberto` : 'Fechado';
+    box.innerHTML = S.consulta ? `<div class="grid-2"><div class="card"><div class="card-t">Último fechamento</div>${resumoFechamento(await ultimoFechamento())}</div>
+      <div class="card"><div class="card-t">Só consultando</div><button class="btn btn-primary btn-lg btn-block" onclick="sairConsulta()">Abrir o caixa</button></div></div>` : '';
     return;
   }
-  if (!cx) {
-    const { data: ult } = await db.from('pdv_caixas').select('*').eq('loja', S.loja).not('fechado_em', 'is', null).order('fechado_em', { ascending: false }).limit(1).maybeSingle();
-    $('cx-sub').textContent = ult ? `Fechado desde ${dataHoraCurta(ult.fechado_em)}` : 'Fechado';
-    box.innerHTML = `<div class="grid-2">
-      <div class="card"><div class="card-t">Abrir o caixa</div>
-        <div class="lbl" style="margin-top:0">Troco na gaveta</div><input class="inp big" id="cx-troco" inputmode="decimal" placeholder="R$ 0,00">
-        <div class="lbl">Quem está abrindo</div><div class="chips" id="cx-quem">${chipsQuem('cx-quem')}</div>
-        <button class="btn btn-primary btn-lg btn-block" style="margin-top:16px" onclick="abrirCaixa()">Abrir caixa</button></div>
-      <div class="card"><div class="card-t">Último fechamento</div>${resumoFechamento(ult)}</div>
-    </div>`;
+  if (!navigator.onLine && !S.treino) {
+    $('cx-sub').textContent = `Aberto às ${horaSP(cx.aberto_em)}${cx.aberto_por ? ' por ' + cx.aberto_por : ''} · sem internet`;
+    box.innerHTML = `<div class="aviso"><div><b>Sem internet.</b> As vendas continuam funcionando e sobem sozinhas quando a conexão voltar. Sangria, despesa, crediário e fechamento precisam de internet.</div></div>`;
     return;
   }
   const r = await resumoCaixa(cx);
@@ -1750,30 +1896,46 @@ function resumoFechamento(f) {
   const linha = (l, v, cls = '') => `<div class="tot-linha ${cls}"><span>${l}</span><span>${v}</span></div>`;
   return `<div class="ph-meta" style="margin-bottom:8px">${dataHoraCurta(f.fechado_em)}${f.fechado_por ? ' · ' + esc(f.fechado_por) : ''}${f.aberto_por ? ' (aberto por ' + esc(f.aberto_por) + ')' : ''}</div>
     ${linha('Vendas', e.n_vendas ?? '—')}
+    ${e.vendas ? linha('Vendido', brl(Object.entries(e.vendas).reduce((s, [k, v]) => s + (k === 'vale' ? 0 : Number(v) || 0), 0))) : ''}
     ${linha('Troco inicial', brl(e.troco_inicial ?? f.troco_inicial))}
     ${e.sangria ? linha('Sangrias', '− ' + brl(e.sangria)) : ''}
     ${e.despesa ? linha('Despesas', '− ' + brl(e.despesa)) : ''}
     ${linha('Dinheiro esperado', brl(e.gaveta ?? 0))}
     ${semConta ? '' : linha('Dinheiro contado', brl(f.contado?.gaveta ?? 0))}
+    ${trocoQueFicou(f) != null ? linha('Retirado da gaveta', brl(f.contado.retirado)) + linha('Ficou de troco', brl(f.contado.troco_amanha)) : ''}
     <div class="tot-final"><span class="muted">Diferença</span><b class="mono" style="font-size:1.25rem;color:${semConta ? 'var(--yellow)' : Math.abs(dif) < 0.01 ? 'var(--green)' : 'var(--red)'}">${semConta ? 'Sem contagem' : Math.abs(dif) < 0.01 ? 'Bateu' : (dif > 0 ? '+' : '') + brl(dif)}</b></div>
     ${f.obs ? `<div class="ph-meta" style="margin-top:8px">Obs.: ${esc(f.obs)}</div>` : ''}`;
 }
-const chipsQuem = id => S.funcs.map(f => `<button class="chip" data-n="${esc(f.nome)}" onclick="document.querySelectorAll('#${id} .chip').forEach(c=>c.classList.toggle('on',c===this))">${esc(f.nome)}</button>`).join('');
-const quemEscolhido = id => document.querySelector(`#${id} .chip.on`)?.dataset.n || null;
+const chipsQuem = id => !S.funcs.length ? '<input class="inp quem-txt" autocomplete="off" placeholder="Digite o seu nome">' : S.funcs.map(f => `<button class="chip" data-n="${esc(f.nome)}" onclick="document.querySelectorAll('#${id} .chip').forEach(c=>c.classList.toggle('on',c===this))">${esc(f.nome)}</button>`).join('');
+const quemEscolhido = id => document.querySelector(`#${id} .chip.on`)?.dataset.n || document.querySelector(`#${id} .quem-txt`)?.value.trim() || null;
+let abrindo = false;
 async function abrirCaixa() {
-  const troco = r2(num($('cx-troco').value));
+  if (abrindo) return;
   const quem = quemEscolhido('cx-quem');
   if (!quem) return toast('Toque em quem está abrindo', 'error');
-  if (!navigator.onLine && !S.treino) {
-    // sem internet: abre no aparelho para a loja não ficar parada; sobe quando a conexão voltar
-    const cx = { id: uuid(), loja: S.loja, troco_inicial: troco, aberto_por: quem, aberto_em: new Date().toISOString(), fechado_em: null };
-    gravar(K.caixaPend, cx); S.caixa = cx; gravar(K.caixa, cx); atualizarCaixaPill();
-    toast('Caixa aberto sem internet. Será registrado quando a conexão voltar.', 'ok'); renderCaixa(); irPara('vender');
-    return;
-  }
-  const { error } = await db.from('pdv_caixas').insert({ loja: S.loja, troco_inicial: troco, aberto_por: quem });
-  if (error) return toast(error.code === '23505' ? 'O caixa já foi aberto em outro aparelho' : 'Erro: ' + error.message, 'error');
-  toast('Caixa aberto', 'ok'); renderCaixa(); irPara('vender');
+  if (!$('cx-troco').value.trim()) { $('cx-troco').focus(); return toast('Digite o troco da gaveta (se não tiver, digite 0)', 'error'); }
+  const troco = r2(num($('cx-troco').value)), motivo = $('cx-motivo').value.trim();
+  if (troco < 0) return toast('Troco inválido', 'error');
+  trocoDigitado();
+  if (trocoDifere() && !motivo) { $('cx-motivo').focus(); return toast('O troco está diferente do que ficou. Escreva o que aconteceu.', 'error'); }
+  const obs = trocoDifere() ? `Abertura com ${brl(troco)}, tinham ficado ${brl(S.trocoFicou)}: ${motivo}` : null;
+  abrindo = true; $('cx-abrir').disabled = true;
+  try {
+    if (!navigator.onLine && !S.treino) {
+      // sem internet: abre no aparelho para a loja não ficar parada; sobe quando a conexão voltar
+      const cx = { id: uuid(), loja: S.loja, troco_inicial: troco, aberto_por: quem, aberto_em: new Date().toISOString(), fechado_em: null, obs };
+      if (!gravar(K.caixaPend, cx)) return toast('A memória deste aparelho está cheia: chame o Arthur', 'error');
+      S.caixa = cx; gravar(K.caixa, cx);
+      toast('Caixa aberto sem internet. Será registrado quando a conexão voltar.', 'ok');
+    } else {
+      const { error } = await db.from('pdv_caixas').insert({ loja: S.loja, troco_inicial: troco, aberto_por: quem, obs });
+      if (error && error.code !== '23505') return toast('Não consegui abrir: ' + error.message, 'error');
+      await carregarCaixa();
+      if (!caixaOk()) return toast('Não consegui confirmar a abertura. Tente de novo.', 'error');
+      toast(error ? 'O caixa já tinha sido aberto em outro aparelho' : 'Caixa aberto', error ? '' : 'ok');
+    }
+    atualizarCaixaPill(); irPara('vender');
+  } finally { abrindo = false; if ($('cx-abrir')) $('cx-abrir').disabled = false; }
 }
 function abrirMov(tipo) {
   const nome = tipo === 'sangria' ? 'Sangria (tirar dinheiro do caixa)' : 'Reforço de troco (colocar dinheiro)';
@@ -1844,7 +2006,7 @@ async function conferirFechamento() {
   const quem = quemEscolhido('fc-quem');
   if (!quem) return toast('Toque em quem está fechando', 'error');
   const contado = r2(num($('fc-contado').value));
-  const r = await resumoCaixa(S.caixa);
+  let r; try { r = await resumoCaixa(S.caixa); } catch (e) { return toast(e.message, 'error'); }
   const dif = r2(contado - r.esperado);
   window._fech = { r, contado, quem, dif };
   const bateu = Math.abs(dif) < 0.01;
@@ -1871,8 +2033,18 @@ async function conferirFechamento() {
     ${r.formas.crediario || r.formas.vale ? `<div class="card-t" style="margin-top:16px">Sem dinheiro na hora</div>` : ''}
     ${r.formas.crediario ? `<div class="tot-linha"><span>Vendido no crediário</span><b class="mono">${brl(r.formas.crediario)}</b></div>` : ''}
     ${r.formas.vale ? `<div class="tot-linha"><span>Pago com vale-troca</span><b class="mono">${brl(r.formas.vale)}</b></div>` : ''}
+    <div class="card-t" style="margin-top:16px">Retirada do dinheiro</div>
+    <div class="lbl" style="margin-top:0">Quanto fica de troco na gaveta para ${caixaDeOntem() ? 'hoje' : 'o próximo dia'}?</div>
+    <input class="inp big" id="fc-fica" inputmode="decimal" autocomplete="off" placeholder="R$ 0,00" value="${Number(S.caixa.troco_inicial) <= contado ? Number(S.caixa.troco_inicial).toFixed(2).replace('.', ',') : ''}" oninput="calcRetirada()">
+    <div class="tot-final"><span class="muted">Retirar da gaveta</span><b class="mono" id="fc-retira" style="font-size:1.25rem"></b></div>
     <div class="lbl">Observação ${bateu ? '' : '(explique a diferença)'}</div><input class="inp" id="fc-obs">`,
     `<button class="btn" onclick="abrirFechamento()">Contar de novo</button><button class="btn btn-primary" id="fc-ok" onclick="fecharCaixa()"><i class="ti ti-lock"></i>Fechar e imprimir</button>`, { wide: true });
+  calcRetirada();
+}
+function calcRetirada() {
+  const v = $('fc-fica').value.trim(), fica = r2(num(v)), ok = v !== '' && fica >= 0 && fica <= _fech.contado;
+  $('fc-retira').textContent = ok ? brl(r2(_fech.contado - fica)) : '—';
+  return ok ? { gaveta: _fech.contado, troco_amanha: fica, retirado: r2(_fech.contado - fica) } : null;
 }
 // caixa esquecido aberto de um dia anterior: fecha sem contagem, com motivo e senha da gerente
 function fecharSemContar() {
@@ -1887,11 +2059,11 @@ async function confirmarFecharSemContar() {
   if (!obs) return toast('Escreva o motivo', 'error');
   if (!quem) return toast('Toque em quem está fechando', 'error');
   if (!(await pedirSenhaGerente(`Fechar o caixa de ${diaCurto(S.caixa.aberto_em)} sem contar o dinheiro.`))) return;
-  const cx = S.caixa, r = await resumoCaixa(cx);
+  const cx = S.caixa; let r; try { r = await resumoCaixa(cx); } catch (e) { return toast(e.message, 'error'); }
   const { error } = await db.from('pdv_caixas').update({
     fechado_em: new Date().toISOString(), fechado_por: quem,
     esperado: { gaveta: r.esperado, vendas: r.formas, crediario_recebido: r.credRec, troco_inicial: Number(cx.troco_inicial), sangria: r.sangria, despesa: r.despesa, devolucao: r.devolucao, suprimento: r.suprimento, n_vendas: r.nVendas, sem_contagem: true },
-    contado: null, diferenca: null, obs: 'Fechado sem contagem: ' + obs,
+    contado: null, diferenca: null, obs: [cx.obs, 'Fechado sem contagem: ' + obs].filter(Boolean).join(' · '),
   }).eq('id', cx.id).is('fechado_em', null);
   if (error) return toast('Erro: ' + error.message, 'error');
   fecharModal();
@@ -1900,16 +2072,21 @@ async function confirmarFecharSemContar() {
 }
 async function fecharCaixa() {
   const { r, contado, quem, dif } = window._fech;
+  const conta = calcRetirada();
+  if (!conta) { $('fc-fica').focus(); return toast('Digite quanto fica de troco (não pode passar do dinheiro contado)', 'error'); }
   const obs = $('fc-obs').value.trim();
   if (Math.abs(dif) >= 0.01 && !obs) return toast('Explique a diferença na observação', 'error');
   if (!(await pedirSenhaGerente(`Fechar o caixa com ${Math.abs(dif) < 0.01 ? 'o dinheiro certinho' : 'diferença de ' + brl(dif)}.`))) return;
   const cx = S.caixa;
-  const { error } = await db.from('pdv_caixas').update({
+  const fech = {
     fechado_em: new Date().toISOString(), fechado_por: quem,
     esperado: { gaveta: r.esperado, vendas: r.formas, crediario_recebido: r.credRec, troco_inicial: Number(cx.troco_inicial), sangria: r.sangria, despesa: r.despesa, devolucao: r.devolucao, suprimento: r.suprimento, n_vendas: r.nVendas },
-    contado: { gaveta: contado }, diferenca: dif, obs: obs || null,
-  }).eq('id', cx.id);
+    contado: conta, diferenca: dif, obs: [cx.obs, obs].filter(Boolean).join(' · ') || null,
+  };
+  const { data: fechado, error } = await db.from('pdv_caixas').update(fech).eq('id', cx.id).is('fechado_em', null).select('id');
   if (error) return toast('Erro: ' + error.message, 'error');
+  if (!fechado?.length) { await carregarCaixa(); return toast('Esse caixa já tinha sido fechado em outro aparelho', 'error'); }
+  gravar(K.ultFech, { ...cx, ...fech });
   imprimir(`<div class="c t">Shai</div><div class="c b">FECHAMENTO DE CAIXA</div><div class="c">${esc(S.loja)}</div>
     <div class="c peq">Aberto ${new Date(cx.aberto_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}${cx.aberto_por ? ' · ' + esc(cx.aberto_por) : ''}<br>Fechado ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} · ${esc(quem)}</div><hr>
     <div class="l"><span>Vendas</span><span>${r.nVendas}</span></div>
@@ -1923,7 +2100,9 @@ async function fecharCaixa() {
     ${r.devolucao ? `<div class="l"><span>Devoluções</span><span>− ${brl(r.devolucao)}</span></div>` : ''}
     <div class="l b"><span>Dinheiro esperado</span><span>${brl(r.esperado)}</span></div>
     <div class="l b"><span>Dinheiro contado</span><span>${brl(contado)}</span></div>
-    <div class="l g"><span>Diferença</span><span>${dif > 0 ? '+' : ''}${brl(dif)}</span></div>
+    <div class="l g"><span>Diferença</span><span>${dif > 0 ? '+' : ''}${brl(dif)}</span></div><hr>
+    <div class="l b"><span>Retirado da gaveta</span><span>${brl(conta.retirado)}</span></div>
+    <div class="l b"><span>Ficou de troco</span><span>${brl(conta.troco_amanha)}</span></div>
     ${obs ? `<hr><div class="peq">Obs.: ${esc(obs)}</div>` : ''}<br><div class="c">_____________________________</div><div class="c peq">assinatura</div>`);
   S.caixa = null; gravar(K.caixa, null); atualizarCaixaPill(); renderCaixa();
   toast(Math.abs(dif) < 0.01 ? 'Caixa fechado — bateu certinho' : `Caixa fechado — diferença de ${brl(dif)}`, Math.abs(dif) < 0.01 ? 'ok' : 'error');
@@ -2054,7 +2233,7 @@ async function salvarSenhaGerente() {
   const { data, error } = await db.rpc('pdv_definir_senha', { p_loja: S.loja, p_atual: $('sgd-atual')?.value || '', p_nova: nova });
   if (error) return toast(error.message, 'error');
   if (!data) return toast('Senha atual incorreta', 'error');
-  fecharModal(); toast('Senha da gerente salva', 'ok');
+  fecharModal(); toast('Senha da gerente salva', 'ok'); if (travado()) linksAbertura();
 }
 
 // =====================================================================
@@ -2088,7 +2267,7 @@ async function carregarVendas() {
   $('vd-lista').innerHTML = S.vendasDia.length ? S.vendasDia.map((v, idx) => {
     const st = v.status === 'cancelada' || v.status === 'cancelar' ? '<span class="st err">Cancelada</span>'
       : S.treino ? '<span class="st fila">Treino</span>'
-      : v._local ? '<span class="st fila">No aparelho</span>' : '';
+      : v._local ? (ler(K.filaErro, {})[v.id] ? '<span class="st err">Não subiu</span>' : '<span class="st fila">No aparelho</span>') : '';
     const formas = v.pagamentos.map(p => (NOME_FORMA[p.forma] || p.forma).replace('Cartão de ', '')).join(' + ');
     const riscada = v.status === 'cancelada' || v.status === 'cancelar' ? 'style="text-decoration:line-through;opacity:.6"' : '';
     return `<div class="lista-l venda-l" onclick="verVenda(${idx})"><div class="sp" ${riscada}><b>${horaSP(v.criado_em)} · ${brl(v.total)}</b>
@@ -2115,8 +2294,10 @@ async function carregarTrocasDia() {
       </div>${st}</div>`;
   }).join('');
 }
-async function verVenda(idx) {
-  const v = S.vendasDia[idx]; if (!v) return;
+// a janela guarda a própria venda (não a posição na lista): a lista pode mudar com ela aberta
+async function verVenda(qual) {
+  const v = typeof qual === 'object' ? qual : S.vendasDia[qual]; if (!v) return;
+  window._venda = v;
   const linha = (a, b, estilo = '') => `<div class="tot-linha" style="${estilo}"><span>${a}</span><b class="mono">${b}</b></div>`;
   const itens = v.itens.map(i => {
     const pn = partesNome(i.nome), bruto = r2(i.preco * i.qtd), pago = i.pago ?? r2(bruto - (i.desconto || 0));
@@ -2129,7 +2310,7 @@ async function verVenda(idx) {
   const cancelada = v.status === 'cancelada' || v.status === 'cancelar';
   const status = cancelada ? `<span style="color:var(--red)">Cancelada${v.cancelamento?.motivo ? ' — ' + esc(v.cancelamento.motivo) : ''}</span>`
     : S.treino ? 'Treino (não fica gravada de verdade)'
-    : v._local ? 'Guardada neste aparelho, esperando internet'
+    : v._local ? (ler(K.filaErro, {})[v.id] ? `<span style="color:var(--red)">Não subiu para o sistema: ${esc(ler(K.filaErro, {})[v.id].msg)}</span>` : 'Guardada neste aparelho, esperando internet')
     : 'Registrada';
   abrirModal(`Venda das ${horaSP(v.criado_em)}`, `
     <div style="font-size:.86rem;line-height:1.6;margin-bottom:6px">
@@ -2145,10 +2326,10 @@ async function verVenda(idx) {
     <div class="card-t" style="margin-top:14px">Pagamento</div>${pags}${v.troco ? linha('Troco', brl(v.troco)) : ''}
     <div id="vv-trocas"></div>`,
     cancelada ? `<button class="btn" onclick="fecharModal()">Fechar</button>` :
-    `<button class="btn so-icone" onclick="imprimirComprovante(S.vendasDia[${idx}],true)" title="Reimprimir"><i class="ti ti-printer"></i></button>
-     <button class="btn so-icone" onclick="enviarWhatsApp(S.vendasDia[${idx}])" title="Mandar pelo WhatsApp"><i class="ti ti-brand-whatsapp"></i></button>
-     ${!v._local ? `<button class="btn" onclick="fecharModal();trocaComVenda(S.vendasDia[${idx}])"><i class="ti ti-arrows-exchange"></i>Troca</button>` : ''}
-     ${v.data === hojeSP() ? `<button class="btn btn-red" onclick="cancelarVendaUI(${idx})"><i class="ti ti-ban"></i>Cancelar</button>` : ''}
+    `<button class="btn so-icone" onclick="imprimirComprovante(_venda,true)" title="Reimprimir"><i class="ti ti-printer"></i></button>
+     <button class="btn so-icone" onclick="enviarWhatsApp(_venda)" title="Mandar pelo WhatsApp"><i class="ti ti-brand-whatsapp"></i></button>
+     ${!v._local ? `<button class="btn" onclick="fecharModal();trocaComVenda(_venda)"><i class="ti ti-arrows-exchange"></i>Troca</button>` : ''}
+     ${v.data === hojeSP() ? `<button class="btn btn-red" onclick="cancelarVendaUI()"><i class="ti ti-ban"></i>Cancelar</button>` : ''}
      `);
   if (v._local || !(navigator.onLine || S.treino)) return;
   const { data: trocas } = await db.from('pdv_trocas').select('*').eq('venda_origem', v.id);
@@ -2157,18 +2338,18 @@ async function verVenda(idx) {
       <small>${t.itens.map(i => esc(partesNome(i.nome).nome)).join(', ')}${t.vale_codigo ? ' · vale nº ' + esc(t.vale_codigo) : ''}${t.motivo ? ' · ' + esc(t.motivo) : ''}</small></div><b class="mono">${brl(t.valor)}</b></div>`).join('');
 }
 // ---------------- cancelar venda (erro no caixa ou desistência) — só no dia, senha da gerente ----------------
-function cancelarVendaUI(idx) {
-  const v = S.vendasDia[idx]; if (!v) return;
+function cancelarVendaUI() {
+  const v = window._venda; if (!v) return;
   abrirModal('Cancelar venda', `
     <p style="font-size:.9rem">Venda das <b>${horaSP(v.criado_em)}</b> de <b>${brl(v.total)}</b> (${esc(v.vendedora || 'sem vendedora')}).</p>
     <p class="muted" style="font-size:.82rem;margin-top:6px">O estoque volta, o pagamento sai do caixa${v.pagamentos.some(p => p.forma === 'vale') ? ', o saldo do vale volta' : ''}. Se foi só um erro (forma de pagamento, vendedora, peça), use <b>Cancelar e refazer</b>: as peças voltam para o carrinho.</p>
     <div class="lbl">Motivo</div><input class="inp" id="cv-motivo" placeholder="Ex.: lançou débito, era crédito" autofocus>`,
-    `<button class="btn" onclick="verVenda(${idx})">Voltar</button>
-     <button class="btn btn-red" onclick="executarCancelamento(${idx},false)">Só cancelar</button>
-     <button class="btn btn-primary" onclick="executarCancelamento(${idx},true)">Cancelar e refazer</button>`);
+    `<button class="btn" onclick="verVenda(_venda)">Voltar</button>
+     <button class="btn btn-red" onclick="executarCancelamento(false)">Só cancelar</button>
+     <button class="btn btn-primary" onclick="executarCancelamento(true)">Cancelar e refazer</button>`);
 }
-async function executarCancelamento(idx, refazer) {
-  const v = S.vendasDia[idx]; if (!v) return;
+async function executarCancelamento(refazer) {
+  const v = window._venda; if (!v) return;
   const motivo = $('cv-motivo').value.trim();
   if (!motivo) return toast('Escreva o motivo', 'error');
   if (!navigator.onLine && !S.treino && !v._local) return toast('Cancelar precisa de internet', 'error');
@@ -2183,17 +2364,25 @@ async function executarCancelamento(idx, refazer) {
   }
   if (!(await pedirSenhaGerente(`Cancelar a venda de ${brl(v.total)}: ${motivo}`))) return;
   try {
-    if (v.pagamentos.some(p => p.forma === 'vale')) {
-      const { error } = await db.rpc('pdv_estornar_vale', { p_venda: v.id });
-      if (error) throw error;
-    }
-    if (v._local) {
-      gravar(K.fila, ler(K.fila, []).filter(x => x.id !== v.id)); // nunca saiu do aparelho
-    } else {
-      const agora = new Date().toISOString();
-      const { error } = await db.from('pdv_vendas').update({ status: 'cancelada', cancelada_em: agora, cancelamento: { motivo, em: agora } }).eq('id', v.id);
-      if (error) throw error;
-    }
+    await comFilaParada(async () => {
+      // onde a venda está agora? Ela pode ter subido enquanto a janela estava aberta
+      let naFila = ler(K.fila, []).some(x => x.id === v.id);
+      if (naFila || v._local) {
+        const { data, error } = await db.from('pdv_vendas').select('id').eq('id', v.id).maybeSingle();
+        if (error) throw error;
+        if (data) naFila = false;
+        else if (!naFila) throw new Error('não achei essa venda. Atualize a lista e tente de novo.');
+      }
+      if (!naFila) {
+        const agora = new Date().toISOString();
+        const { data, error } = await db.from('pdv_vendas').update({ status: 'cancelada', cancelada_em: agora, cancelamento: { motivo, em: agora } }).eq('id', v.id).neq('status', 'cancelada').select('id');
+        if (error) throw error;
+        if (!data?.length) throw new Error('essa venda já estava cancelada.');
+      }
+      if (v.pagamentos.some(p => p.forma === 'vale')) gravar(K.valePend, [...ler(K.valePend, []), v.id]); // o saldo do vale volta logo abaixo
+      gravar(K.fila, ler(K.fila, []).filter(x => x.id !== v.id));
+    });
+    if (v.pagamentos.some(p => p.forma === 'vale') && !(await devolverValesPendentes())) toast('Venda cancelada. O saldo do vale volta assim que a internet firmar.', 'ok');
     ajustarSaldoLocal(v.itens, 1);
     if (refazer) {
       cart = carrinhoVazio();
@@ -2423,10 +2612,10 @@ async function iniciarTreino(loja) {
   $('faixa-treino').style.display = '';
   irPara('vender');
   await Promise.all([carregarVendedoras(), carregarCaixa(), carregarConfig()]);
-  if (!caixaOk()) irPara('caixa');
+  S.pronto = true; atualizarCaixaPill();
   S.catalogo = CATALOGO_TREINO.map(p => ({ ...p })); indexarCatalogo();
   renderCarrinho(); renderEspera(); atualizarPills();
-  setInterval(atualizarCaixaPill, 60000);
+  setInterval(() => navigator.onLine && !abrindo && !modalAberto() ? carregarCaixa() : atualizarCaixaPill(), 60000); // outro aparelho pode ter aberto ou fechado
 }
 // etiquetas das peças de exemplo, no mesmo formato da etiqueta das lojas (EAN13 = código com zeros + dígito)
 function etiquetaTreinoHtml(p) {
@@ -2518,8 +2707,28 @@ async function carregarConfig() {
   S.cfg = data; S.lojaInfo = (data.lojas_info || {})[S.loja] || {};
   gravar(K.lojaInfo, { loja: S.loja, info: S.lojaInfo, cfg: { prazo_troca_dias: data.prazo_troca_dias, validade_vale_dias: data.validade_vale_dias } });
 }
+// O login fica guardado no aparelho. Sem internet o Supabase não consegue renovar e responde "sem login":
+// nesse caso vale o que está guardado, para a loja abrir e vender. O banco confere o login de verdade no envio.
+function sessaoGuardada() {
+  const s = ler('sb-' + new URL(SB_URL).hostname.split('.')[0] + '-auth-token', null);
+  return s?.refresh_token && s?.user?.email ? s : null;
+}
+async function pegarSessao() {
+  const guardada = sessaoGuardada();
+  if (guardada && !navigator.onLine) return guardada;
+  const r = await Promise.race([sb.auth.getSession(), new Promise(ok => setTimeout(ok, guardada ? 5000 : 30000, null))]);
+  if (r?.data?.session) return r.data.session;
+  return !r || falhaDeRede(r.error) ? guardada : null; // recusado pelo servidor: pede a senha
+}
+function pedirLogin() {
+  const g = $('gate'); if (g.classList.contains('show') || modalAberto() || finalizando) return;
+  $('gate-erro').textContent = 'O login venceu. Digite a senha para salvar as vendas deste aparelho.';
+  gateLojaSel = S.loja; document.querySelectorAll('.gate-lojas .chip').forEach(c => c.classList.toggle('on', c.dataset.loja === S.loja));
+  g.classList.add('show');
+}
+let relogios = false;
 async function iniciar() {
-  const { data: { session } } = await sb.auth.getSession();
+  const session = await pegarSessao();
   // papel e loja vêm do app_metadata (só o servidor altera); o user_metadata a própria conta consegue mudar
   const u = session?.user, meta = u?.app_metadata || {};
   const contaOk = u?.email === DONOS_EMAIL || Object.values(LOJA_EMAIL).includes(u?.email);
@@ -2527,20 +2736,22 @@ async function iniciar() {
   S.loja = S.equipe ? ler(K.loja, null) : meta.papel === 'loja' ? meta.loja : null;
   if (!contaOk || !S.loja || !LOJA_EMAIL[S.loja]) { await sb.auth.signOut(); $('gate').classList.add('show'); return; }
   $('h-loja').textContent = S.loja + (S.equipe ? ' · donos' : '');
+  S.semLogin = false;
+  const cxGuardado = ler(K.caixa, null); if (cxGuardado?.loja === S.loja) S.caixa = cxGuardado; // até o banco responder
   renderCarrinho(); atualizarPills(); atualizarCaixaPill();
   irPara('vender');
   await Promise.all([carregarCatalogo(), carregarVendedoras(), carregarCaixa(), carregarConfig()]);
-  if (!caixaOk()) irPara('caixa');
+  S.pronto = true; atualizarCaixaPill();
   renderCarrinho(); renderEspera(); atualizarPills();
   enviarFila();
+  if (relogios) return; relogios = true; // entrou de novo com o app aberto
   setInterval(carregarCatalogo, 10 * 60000);
-  setInterval(atualizarCaixaPill, 60000);
+  setInterval(() => navigator.onLine && !abrindo && !modalAberto() ? carregarCaixa() : atualizarCaixaPill(), 60000); // outro aparelho pode ter aberto ou fechado
 }
 (async () => {
   const lojaTreino = ler(TREINO_FLAG, null);
   if (lojaTreino && LOJA_EMAIL[lojaTreino]) return iniciarTreino(lojaTreino);
-  const { data: { session } } = await sb.auth.getSession();
-  if (session) iniciar(); else $('gate').classList.add('show');
+  if (await pegarSessao()) iniciar(); else $('gate').classList.add('show');
 })();
 
 // app instalável + funciona sem internet
