@@ -267,6 +267,17 @@ body.caixa-travado #tab-vender .pdv, body.caixa-travado #tab-trocas .grid-2 { di
 #camera .cam-msg { flex: 1; font-weight: 500; text-shadow: 0 1px 4px #000; }
 
 /* login */
+/* cliente escolhida, no resumo da venda */
+.cli-l { display: flex; align-items: center; gap: 8px; }
+.cli-l .sp { flex: 1; min-width: 0; }
+.cli-l b { display: block; font-size: .92rem; font-weight: 600; overflow-wrap: anywhere; }
+.cli-l small { display: block; font-size: .78rem; color: var(--text-2); }
+.cli-l a { color: var(--accent); }
+.cli-x { width: 40px; height: 40px; flex: none; display: grid; place-items: center; background: none; border: 0; border-radius: 6px; color: var(--text-2); font-size: 1.1rem; cursor: pointer; }
+.cli-x:hover { background: var(--surface3); }
+.cli-op { width: 100%; background: none; border-left: 0; border-right: 0; border-top: 0; font: inherit; color: inherit; text-align: left; }
+#resumo .acoes-mini { grid-template-columns: repeat(3, 1fr); }
+#resumo .acoes-mini .btn { padding-left: 6px; padding-right: 6px; }
 /* abertura de caixa: janela na frente do sistema; só some com o caixa aberto */
 #abertura { position: fixed; inset: 0; z-index: 150; background: rgba(29,25,21,.55); display: none; overflow: auto; padding: 16px; }
 #abertura.show { display: flex; }
@@ -435,10 +446,10 @@ body.caixa-travado #tab-vender .pdv, body.caixa-travado #tab-trocas .grid-2 { di
             <div class="card-t">Vendedora</div>
             <div class="chips" id="vendedoras"></div>
           </div>
+          <div class="res-sec" id="r-cliente"></div>
           <div id="credito-troca" class="credito-troca"></div>
           <div class="acoes-mini res-sec">
             <button class="btn" onclick="abrirDescontoVenda()"><i class="ti ti-discount-2"></i>Desconto</button>
-            <button class="btn" onclick="abrirCliente()"><i class="ti ti-user"></i><span id="bt-cliente">Cliente</span></button>
             <button class="btn" onclick="guardarVenda()"><i class="ti ti-player-pause"></i>Guardar</button>
             <button class="btn btn-ghost" onclick="limparVenda(true)"><i class="ti ti-trash"></i>Limpar</button>
           </div>
@@ -459,7 +470,7 @@ body.caixa-travado #tab-vender .pdv, body.caixa-travado #tab-trocas .grid-2 { di
   <!-- ================= TROCAS ================= -->
   <section class="tab" id="tab-trocas">
     <h1 class="titulo">Trocas e devoluções</h1>
-    <p class="sub">Bipe o comprovante da venda ou as etiquetas das peças que a cliente trouxe.</p>
+    <p class="sub">Bipe o comprovante da venda. Se a cliente não trouxe, busque a compra pelo nome ou telefone dela.</p>
     <div id="bloq-trocas"></div>
     <div class="grid-2">
       <div>
@@ -469,6 +480,7 @@ body.caixa-travado #tab-vender .pdv, body.caixa-travado #tab-trocas .grid-2 { di
             <input class="inp" id="tr-busca" placeholder="Bipe o comprovante ou a etiqueta" autocomplete="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();trocaLer(this.value)}">
             <button class="btn btn-cam" onclick="abrirCamera('trocas')"><i class="ti ti-camera"></i></button>
           </div>
+          <button class="btn btn-block" style="margin-top:8px" onclick="abrirBuscaCliente('troca')">Sem o comprovante? Buscar pela cliente</button>
           <div id="tr-venda" style="margin-top:12px"></div>
         </div>
         <div class="card">
@@ -899,9 +911,83 @@ function renderResumo() {
     : 'O crédito cobre a troca certinho.';
   $('bt-pagar').disabled = !temPecas;
   $('bt-pagar').textContent = !temPecas ? 'Pagar' : emTroca ? (aPagar > 0 ? `Pagar a diferença ${brl(aPagar)}` : 'Concluir a troca') : `Pagar ${brl(t.total)}`;
-  $('bt-cliente').textContent = cart.cliente?.nome ? cart.cliente.nome.split(' ')[0] : 'Cliente';
+  renderCliente();
   renderVendedoras();
   $('credito-troca').innerHTML = cart.vale ? `<div class="aviso green"><div><b>Troca em andamento</b><br>A cliente tem ${brl(cart.vale.saldo)} de crédito das peças devolvidas (vale nº ${esc(cart.vale.codigo)}). <a href="#" onclick="tirarCreditoTroca();return false">não usar agora</a></div></div>` : '';
+}
+// cliente na venda: quem já é cadastrada entra pela busca; quem é nova é cadastrada no Pagar
+function resumoCompras(i) {
+  if (!i) return '';
+  if (!(i.compras > 0)) return 'nenhuma compra ainda';
+  const u = i.ultima_compra;
+  return `${i.compras} compra${i.compras === 1 ? '' : 's'}${u ? ` · última em ${new Date(u.data + 'T12:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })}` : ''}`;
+}
+function renderCliente() {
+  const c = cart.cliente, info = c?.id && cart.clienteInfo?.id === c.id ? cart.clienteInfo : null;
+  $('r-cliente').innerHTML = !c?.nome ? '<button class="btn btn-block" onclick="abrirBuscaCliente()"><i class="ti ti-search"></i>Buscar cliente</button>'
+    : `<div class="cli-l"><div class="sp"><b>${esc(c.nome)}</b><small>${esc(fmtTel(c.telefone)) || 'sem telefone'}</small><small>${c.id ? resumoCompras(info) : 'Cliente nova · <a href="#" onclick="abrirCliente();return false">corrigir</a>'}</small></div>
+      <button class="cli-x" onclick="tirarCliente()" aria-label="Tirar a cliente da venda" title="Tirar a cliente da venda"><i class="ti ti-x"></i></button></div>`;
+}
+// troca sem comprovante: compras da cliente nas duas lojas, para voltar pelo valor que ela pagou
+async function comprasDaCliente(c) {
+  bcN++; clearTimeout(bcT);
+  const prazo = Number(S.cfg?.prazo_troca_dias) || 0;
+  abrirModal('Compras de ' + c.nome, '<div id="cc-res" aria-live="polite"><div class="ph-meta">Buscando…</div></div>', `<button class="btn" onclick="abrirBuscaCliente('troca')">Voltar</button>`);
+  const { data, error } = await db.rpc('pdv_compras_cliente', { p_cliente: c.id });
+  const box = $('cc-res'); if (!box) return;
+  if (error) { box.innerHTML = '<div class="ph-meta">Não consegui buscar agora. Volte e tente de novo.</div>'; return; }
+  window._comprasAchadas = data || [];
+  box.innerHTML = !data?.length ? '<div class="ph-meta">Nenhuma compra dela neste sistema. Feche e bipe a etiqueta da peça.</div>'
+    : '<div class="ph-meta" style="margin-bottom:2px">Toque na compra que tem a peça:</div>' + data.map((v, i) => {
+      const dias = Math.floor((new Date(hojeSP() + 'T12:00:00') - new Date(v.data + 'T12:00:00')) / 86400000);
+      return `<button type="button" class="lista-l venda-l cli-op" onclick="trocaDaCompra(${i})"><span class="sp"><b>${dataBR(v.data)} · ${esc(lojaCurta(v.loja))}</b><small>${v.itens.map(esc).join(', ')}</small>${prazo && dias > prazo ? `<small style="color:var(--red)">${dias} dias: fora do prazo, pede a gerente</small>` : ''}</span><b class="mono">${brl(v.total)}</b></button>`;
+    }).join('');
+}
+async function trocaDaCompra(i) {
+  const v = window._comprasAchadas[i]; if (!v) return;
+  const { data: a, error } = await db.rpc('pdv_buscar_venda', { p_codigo: v.codigo });
+  if (error || !a?.venda) return toast('Não consegui abrir essa compra. Tente de novo.', 'error');
+  fecharModal();
+  return trocaComVenda(a.venda, a.trocas || []);
+}
+function tirarCliente() { cart.cliente = null; cart.clienteInfo = null; salvarCart(); renderResumo(); }
+function abrirBuscaCliente(para = 'venda') {
+  window._clientesAchados = []; window._buscaPara = para;
+  abrirModal(para === 'troca' ? 'Buscar a compra da cliente' : 'Buscar cliente', `<div class="lbl" style="margin-top:0">Nome ou telefone</div>
+    <input class="inp big" id="bc-q" autocomplete="off" autofocus style="text-align:left" oninput="buscarCadastradas(this.value)" onkeydown="if(event.key==='Enter'&&window._clientesAchados.length===1)escolherCadastrada(0)">
+    <div id="bc-res" aria-live="polite"></div>`, '<button class="btn" onclick="fecharModal()">Fechar</button>');
+  buscarCadastradas('');
+}
+let bcT, bcN = 0;
+function buscarCadastradas(v) {
+  clearTimeout(bcT);
+  const n = ++bcN, q = v.trim(), msg = m => { $('bc-res').innerHTML = `<div class="ph-meta" style="margin-top:12px">${m}</div>`; };
+  window._clientesAchados = [];
+  const naTroca = window._buscaPara === 'troca';
+  if (naTroca && !navigator.onLine && !S.treino) return msg('Sem internet não dá para buscar a compra.');
+  if (!navigator.onLine && !S.treino) return msg('Sem internet não dá para buscar. Continue a venda: no <b>Pagar</b> você preenche o nome e o telefone.');
+  if (q.length < 3) return msg('Digite 3 letras do nome ou os 4 últimos números do telefone.' + (naTroca ? '' : ' Cliente nova é cadastrada no <b>Pagar</b>.'));
+  msg('Buscando…');
+  bcT = setTimeout(async () => {
+    const { data, error } = await db.rpc('pdv_buscar_clientes', { p_texto: q });
+    if (n !== bcN || !$('bc-res')) return; // já digitou outra coisa ou fechou
+    if (error) return msg('Não consegui buscar agora. Tente de novo ou continue a venda.');
+    window._clientesAchados = data || [];
+    if (!data?.length) return msg(naTroca ? '<b>Não achei no cadastro.</b> Tente o telefone. Se não achar, feche e bipe a etiqueta da peça.' : '<b>Não achei no cadastro.</b> Se for cliente nova, feche e continue a venda: o cadastro é feito no <b>Pagar</b>.');
+    $('bc-res').innerHTML = '<div class="ph-meta" style="margin:12px 0 2px">Confirme com ela o final do telefone e toque no nome:</div>' + data.map((c, i) =>
+      `<button type="button" class="lista-l venda-l cli-op" onclick="escolherCadastrada(${i})"><span class="sp"><b>${esc(c.nome)}</b><small>${c.telefone ? 'tel. final ' + esc(finalTel(c.telefone)) : 'sem telefone'}${c.cpf ? ' · CPF final ' + esc(finalCpf(c.cpf)) : ''}</small></span></button>`).join('')
+      + (data.length >= 10 ? '<div class="ph-meta" style="margin-top:8px">Mostrando só 10. Digite mais para achar melhor.</div>' : '');
+  }, 300);
+}
+async function escolherCadastrada(i) {
+  const c = window._clientesAchados[i]; if (!c) return;
+  if (window._buscaPara === 'troca') return comprasDaCliente(c);
+  cart.cliente = { id: c.id, nome: c.nome, cpf: c.cpf || null, telefone: c.telefone, aceita_whatsapp: !!c.aceita_whatsapp, ...(c.bling_contato_id ? { bling_contato_id: c.bling_contato_id } : {}) };
+  cart.clienteInfo = null;
+  salvarCart(); fecharModal(); renderResumo(); focarBusca();
+  if (!c.telefone) return;
+  const { data } = await db.rpc('pdv_cliente_por_telefone', { p_tel: c.telefone });
+  if (data?.id && cart.cliente?.id === data.id) { cart.clienteInfo = { id: data.id, compras: data.compras, ultima_compra: data.ultima_compra }; salvarCart(); renderCliente(); }
 }
 function renderVendedoras() {
   const box = $('vendedoras');
@@ -1190,6 +1276,7 @@ function salvarCliente() {
   const sel = window._clienteSel?.telefone === telefone ? window._clienteSel : null;
   cart.cliente = { nome, cpf: cpf || null, telefone, aceita_whatsapp: $('cl-aceita').checked,
     ...(sel?.id ? { id: sel.id } : {}), ...(sel?.bling_contato_id ? { bling_contato_id: sel.bling_contato_id } : {}) };
+  if (sel?.id && sel.compras != null) cart.clienteInfo = { id: sel.id, compras: sel.compras, ultima_compra: sel.ultima_compra };
   salvarCart(); fecharModal(); renderResumo();
   const depois = window._clienteDepois; window._clienteDepois = null; if (depois) depois();
 }
@@ -1637,7 +1724,7 @@ function renderTroca() {
       const pn = partesNome(it.nome), ja = troca.jaDevolvido[chaveItem(it, idx)] || 0;
       return `<div class="lista-l" style="cursor:pointer" onclick="trocaAddDaVenda(${idx})"><div class="sp"><b>${esc(pn.nome)}</b><small>${pn.tam ? 'Tam ' + esc(pn.tam) + ' · ' : ''}${it.qtd} un · pago ${brl((it.pago ?? it.preco * it.qtd) / it.qtd)} cada${ja ? ` · <span style="color:var(--red)">${ja} já devolvida(s)</span>` : ''}</small></div><i class="ti ti-plus" style="color:var(--accent);font-size:1.3rem"></i></div>`;
     }).join('')}</div>`
-    : `<div class="aviso"><i class="ti ti-info-circle"></i><div>Sem comprovante, a peça volta pelo <b>preço atual</b>${Number(S.cfg?.prazo_troca_dias) ? ' e a troca precisa da autorização da gerente' : ''}. Com o comprovante, volta pelo valor que a cliente pagou (com desconto).</div></div>`;
+    : `<div class="aviso"><i class="ti ti-info-circle"></i><div>Se não achar a compra, bipe a etiqueta da peça: ela volta pelo <b>preço atual</b>${Number(S.cfg?.prazo_troca_dias) ? ' e a troca precisa da autorização da gerente' : ''}. Com o comprovante ou a compra da cliente, volta pelo valor que ela pagou (com desconto).</div></div>`;
   $('tr-itens').innerHTML = troca.itens.length ? troca.itens.map((i, idx) => {
     const pn = partesNome(i.nome);
     return `<div class="troca-item"><input type="checkbox" ${i.volta_estoque ? 'checked' : ''} ${i.vid ? '' : 'disabled'} title="Volta para o estoque" onchange="troca.itens[${idx}].volta_estoque=this.checked;renderTroca()">
@@ -2449,7 +2536,7 @@ function bancoTreino(loja) {
   const fixas = {
     pdv_catalogo: () => CATALOGO_TREINO,
     funcionarias: () => VENDEDORAS_TREINO[loja].map(([nome, cargo, lim, bling], i) => ({ id: `treino-${i}`, nome, cargo, loja, ativa: true, desconto_limite: lim, bling_vendedor_id: bling ? 1 : null })),
-    pdv_config: () => [{ id: 1, lojas_info: base.lojas_info, prazo_troca_dias: null, validade_vale_dias: null }],
+    pdv_config: () => [{ id: 1, lojas_info: base.lojas_info, prazo_troca_dias: 15, validade_vale_dias: null }],
   };
   const CLIENTES_TREINO = [
     { bling_contato_id: 1, nome: 'MARIA APARECIDA SILVA', cpf: '52998224725', telefone: '24999990001' },
@@ -2574,6 +2661,11 @@ function bancoTreino(loja) {
         if (fn === 'pdv_cliente_por_telefone') return { data: mapa.get(String(a.p_tel).replace(/\D/g, '')) || null, error: null };
         const t = norm(a.p_texto), dig = String(a.p_texto).replace(/\D/g, '');
         return { data: [...mapa.values()].filter(c => norm(c.nome).includes(t) || (dig.length >= 4 && (c.telefone.includes(dig) || (c.cpf || '').startsWith(dig)))).slice(0, 10), error: null };
+      }
+      if (fn === 'pdv_compras_cliente') {
+        const tel = String(a.p_cliente).replace('treino-', '');
+        return { data: base.pdv_vendas.filter(v => String(v.cliente?.telefone || '').replace(/\D/g, '') === tel && !['cancelar', 'cancelada'].includes(v.status)).sort((x, y) => x.criado_em < y.criado_em ? 1 : -1).slice(0, 20)
+          .map(v => ({ codigo: v.codigo, data: v.data, loja: v.loja, total: v.total, itens: v.itens.map(i => i.nome) })), error: null };
       }
       if (fn === 'pdv_buscar_venda') {
         const v = base.pdv_vendas.find(x => x.codigo === String(a.p_codigo).toUpperCase());
