@@ -278,7 +278,7 @@ table.tbl tr.sub td:first-child { padding-left: 34px; }
 
 @media (max-width: 900px) {
   .grid-4 { grid-template-columns: 1fr 1fr; }
-  .stat-strip { grid-template-columns: 1fr 1fr; }
+  .stat-strip { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
   .stat-strip > .stat-card:nth-child(odd) { border-left: none; }
   .stat-strip > .stat-card:nth-child(n+3) { border-top: 1px solid var(--border); }
 }
@@ -519,6 +519,7 @@ table.tbl tr.sub td:first-child { padding-left: 34px; }
         <div class="stat-card">
           <div class="stat-label">Total do ano</div>
           <div class="stat-value" id="da-total">R$ 0</div>
+          <div class="stat-sub" id="da-cresc" style="display:none"></div>
           <div class="stat-sub" id="da-media">média de R$ 0/mês</div>
         </div>
         <div class="stat-card">
@@ -546,6 +547,12 @@ table.tbl tr.sub td:first-child { padding-left: 34px; }
       <div class="card" style="margin-bottom:12px">
         <div class="card-title">Vendas por mês</div>
         <div style="position:relative;height:260px"><canvas id="chart-meses"></canvas></div>
+      </div>
+
+      <div id="da-comp" style="display:none;margin-bottom:12px">
+        <div class="card-title" id="da-comp-titulo"></div>
+        <div class="tbl-wrap"><table class="tbl" id="da-comp-tbl"></table></div>
+        <div class="stat-sub" id="da-comp-nota" style="margin-top:6px"></div>
       </div>
 
       <div class="card">
@@ -1444,6 +1451,31 @@ async function loadDashMensal() {
   document.getElementById('meta-prog-mensal-l3').innerHTML = renderTierProgress(l3, ml3, 'var(--site)');
 }
 
+// Compara o ano com o anterior. No ano em curso, cada loja só é comparada até o último dia dela que já foi
+// lançado: a Areal entra por semana e Três Rios todo dia, e comparar com o mês cheio daria queda falsa.
+function compararAnos(ano, vendas, antes) {
+  const emCurso = ano === new Date().getFullYear();
+  const corte = {};
+  LOJAS_VENDA.forEach(l => {
+    const ult = vendas.reduce((m, v) => v.loja === l && v.data_venda > m ? v.data_venda : m, '');
+    corte[l] = emCurso ? ult.slice(5) : '12-31';
+  });
+  const zera = () => Array.from({ length: 12 }, () => 0);
+  const soma = (lista, l, filtro) => lista.reduce((t, v) => {
+    if (v.loja === l && (!filtro || v.data_venda.slice(5) <= corte[l])) t[Number(v.data_venda.slice(5, 7)) - 1] += Number(v.valor);
+    return t;
+  }, zera());
+  const atual = {}, ant = {};
+  LOJAS_VENDA.forEach(l => { atual[l] = soma(vendas, l); ant[l] = soma(antes, l, true); });
+  const tot = a => a.reduce((s, x) => s + x, 0);
+  const junta = o => zera().map((_, i) => LOJAS_VENDA.reduce((s, l) => s + o[l][i], 0));
+  return { emCurso, corte, atual, ant, mesAtual: junta(atual), mesAnt: junta(ant), tot, temAnterior: antes.length > 0 };
+}
+const crescTxt = (a, b) => {
+  const v = Math.round((a / b - 1) * 100);
+  return `<span class="${v >= 0 ? 'var-pos' : 'var-neg'}">${v >= 0 ? '+' : '−'}${Math.abs(v)}%</span>`;
+};
+
 async function loadDashAnual() {
   const ano = new Date().getFullYear() + dashYearOffset;
   document.getElementById('dash-year-label').textContent = ano;
@@ -1458,6 +1490,8 @@ async function loadDashAnual() {
     vendas.push(...(data || []));
     if (!data || data.length < 1000) break;
   }
+  const antes = await buscarVendasPeriodo(`${ano-1}-01-01`, `${ano-1}-12-31`, '', 'data_venda,loja,valor');
+  if (ano !== new Date().getFullYear() + dashYearOffset) return; // trocou de ano enquanto carregava
 
   const total = vendas.reduce((s,v)=>s+Number(v.valor),0);
   const l1 = vendas.filter(v=>v.loja==='Loja Areal').reduce((s,v)=>s+Number(v.valor),0);
@@ -1484,6 +1518,37 @@ async function loadDashAnual() {
   document.getElementById('da-l3-pct').textContent = pct(l3);
   document.getElementById('da-melhor').textContent = total ? nomeMes(iMelhor).replace(/^./, c => c.toUpperCase()) : '—';
   document.getElementById('da-melhor-valor').textContent = total ? fmt(totaisMes[iMelhor]) : '';
+
+  // Comparação com o ano anterior
+  const cp = compararAnos(ano, vendas, antes);
+  const mostra = cp.temAnterior && cp.tot(cp.mesAnt) > 0 && total > 0;
+  const crescEl = document.getElementById('da-cresc');
+  crescEl.style.display = document.getElementById('da-comp').style.display = mostra ? '' : 'none';
+  if (mostra) {
+    crescEl.innerHTML = `${crescTxt(total, cp.tot(cp.mesAnt))} sobre ${ano-1}`;
+    [['Loja Areal','da-l1-pct'],['Loja Três Rios','da-l2-pct'],['Site','da-l3-pct']].forEach(([l, id]) => {
+      const a = cp.tot(cp.atual[l]), b = cp.tot(cp.ant[l]);
+      if (a) document.getElementById(id).innerHTML += b ? ` · ${crescTxt(a, b)}` : ` · nova em ${ano}`;
+    });
+    // coluna por loja só quando ela tem com o que comparar e não é a única
+    const comLoja = LOJAS_VENDA.filter(l => cp.tot(cp.atual[l]) > 0);
+    const cols = comLoja.length > 1 ? comLoja.filter(l => cp.tot(cp.ant[l]) > 0) : [];
+    const rs = v => v ? '<span class="col-hide">R$ </span>' + Math.round(v).toLocaleString('pt-BR') : '<span class="z">—</span>';
+    const cresc = (a, b) => a && b ? crescTxt(a, b) : '<span class="z">—</span>';
+    const linha = (rot, a, b, porLoja) => `<td>${rot}</td><td class="num">${rs(b)}</td><td class="num"><b>${rs(a)}</b></td><td class="num">${cresc(a, b)}</td>${porLoja.map(([x, y]) => `<td class="num">${cresc(x, y)}</td>`).join('')}`;
+    const ultimo = cp.mesAtual.reduce((u, v, i) => v ? i : u, 0);
+    const parcial = i => {
+      const fim = `${String(i+1).padStart(2,'0')}-${new Date(ano, i+1, 0).getDate()}`;
+      return cp.emCurso && i === ultimo && comLoja.some(l => cp.corte[l] < fim);
+    };
+    document.getElementById('da-comp-titulo').textContent = `${ano} comparado com ${ano-1}`;
+    document.getElementById('da-comp-tbl').innerHTML = `<thead><tr><th>Mês</th><th class="num">${ano-1}</th><th class="num">${ano}</th><th class="num">Variação</th>${cols.map(l => `<th class="num"><span class="dot ${lojaInfo(l).c}"></span> <span class="col-hide">Só </span>${lojaInfo(l).curto}</th>`).join('')}</tr></thead><tbody>`
+      + cp.mesAtual.map((a, i) => a || cp.mesAnt[i]
+          ? `<tr>${linha(nomeMes(i).replace(/^./, c => c.toUpperCase()) + (parcial(i) ? ' <span class="muted small col-hide">(parcial)</span>' : ''), a, cp.mesAnt[i], cols.map(l => [cp.atual[l][i], cp.ant[l][i]]))}</tr>` : '').join('')
+      + `</tbody><tfoot><tr>${linha('Total', total, cp.tot(cp.mesAnt), cols.map(l => [cp.tot(cp.atual[l]), cp.tot(cp.ant[l])]))}</tr></tfoot>`;
+    document.getElementById('da-comp-nota').textContent = cp.emCurso
+      ? `${ano-1} conta só até o mesmo dia já lançado em ${ano}: ${comLoja.filter(l => cp.tot(cp.ant[l]) > 0).map(l => `${lojaInfo(l).curto} até ${cp.corte[l].slice(3)}/${cp.corte[l].slice(0,2)}`).join(', ')}.` : '';
+  }
 
   // Ranking do ano
   const rankMap = {};
